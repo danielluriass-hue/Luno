@@ -2864,54 +2864,74 @@ function BalanceTab({ cuentas, asientos, empresaNombre = '' }) {
   )
 
   const handlePDFBalance = () => {
-          const doc = initPDF('BALANCE GENERAL', mesCutoff !== null ? `Al ${MESES_ES[mesCutoff-1]} de ${ano}` : `Al 31 de diciembre de ${ano}`, empresaNombre)
-          const colB = { 0:{cellWidth:24}, 2:{cellWidth:46, halign:'right'} }
+    const fmt = v => { const n = Number(v||0); const s = Math.abs(n).toLocaleString('es-GT', { minimumFractionDigits:2, maximumFractionDigits:2 }); return n < 0 ? `(${s})` : s }
+    const esc = t => String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    const corte = mesCutoff !== null
+      ? `Al ${new Date(ano, mesCutoff, 0).getDate()} de ${MESES_ES[mesCutoff-1].toLowerCase()} de ${ano}`
+      : `Al 31 de diciembre de ${ano}`
+    const filas = (lista) => lista.filter(c => getSaldo(c) !== 0).map(c =>
+      `<tr><td class="cod">${esc(c.codigo)}</td><td class="cta">${esc(c.nombre)}</td><td class="r">${fmt(getSaldo(c))}</td></tr>`).join('')
+    const seccion = (titulo, cuerpo, total) => `
+      <tr class="sec"><td colspan="3">${titulo}</td></tr>
+      ${cuerpo}
+      <tr class="tot"><td></td><td>TOTAL ${titulo}</td><td class="r">${fmt(total)}</td></tr>
+      <tr class="sp"><td colspan="3"></td></tr>`
 
-          // ACTIVOS
-          autoTable(doc, {
-            startY: 47,
-            head: [[{ content: 'ACTIVOS', colSpan:3, styles: tblHead }]],
-            body: cActivos.filter(c=>getSaldo(c)!==0).map(c=>[c.codigo, c.nombre, Qp(getSaldo(c))]),
-            foot: [[{ content:'TOTAL ACTIVOS', colSpan:2, styles:tblTotal }, { content:Qp(totAct), styles:{...tblTotal,halign:'right'} }]],
-            headStyles: tblHead, bodyStyles: tblBody, footStyles: tblTotal,
-            alternateRowStyles: tblAlt, columnStyles: colB, margin:{left:14,right:14}, theme:'plain',
-          })
-          // PASIVOS
-          autoTable(doc, {
-            startY: doc.lastAutoTable.finalY + 6,
-            head: [[{ content: 'PASIVOS', colSpan:3, styles: tblHead }]],
-            body: cPasivos.filter(c=>getSaldo(c)!==0).map(c=>[c.codigo, c.nombre, Qp(getSaldo(c))]),
-            foot: [[{ content:'TOTAL PASIVOS', colSpan:2, styles:tblTotal }, { content:Qp(totPas), styles:{...tblTotal,halign:'right'} }]],
-            headStyles: tblHead, bodyStyles: tblBody, footStyles: tblTotal,
-            alternateRowStyles: tblAlt, columnStyles: colB, margin:{left:14,right:14}, theme:'plain',
-          })
-          // CAPITAL
-          autoTable(doc, {
-            startY: doc.lastAutoTable.finalY + 6,
-            head: [[{ content: 'CAPITAL', colSpan:3, styles: tblHead }]],
-            body: [
-              ...cCapital.filter(c=>getSaldo(c)!==0).map(c=>[c.codigo, c.nombre, Qp(getSaldo(c))]),
-              [{ content:'—', styles:{textColor:[150,150,150]} }, utilidad>=0 ? 'Utilidad del ejercicio' : 'Pérdida del ejercicio', Qp(utilidad)],
-            ],
-            foot: [[{ content:'TOTAL CAPITAL', colSpan:2, styles:tblTotal }, { content:Qp(totCap+utilidad), styles:{...tblTotal,halign:'right'} }]],
-            headStyles: tblHead, bodyStyles: tblBody, footStyles: tblTotal,
-            alternateRowStyles: tblAlt, columnStyles: colB, margin:{left:14,right:14}, theme:'plain',
-          })
-          // RESUMEN (sin fondo oscuro)
-          autoTable(doc, {
-            startY: doc.lastAutoTable.finalY + 8,
-            head: [[{ content: 'RESUMEN', colSpan:2, styles: tblHead }]],
-            body: [
-              [{ content:'TOTAL ACTIVO',     styles:{...tblBody,textColor:[100,116,139]} }, { content:Qp(totAct),           styles:{...tblBody,halign:'right',fontStyle:'bold'} }],
-              [{ content:'TOTAL PASIVO',     styles:{...tblBody,textColor:[100,116,139]} }, { content:Qp(totPas),           styles:{...tblBody,halign:'right',fontStyle:'bold'} }],
-              [{ content:'TOTAL PATRIMONIO', styles:{...tblBody,textColor:[100,116,139]} }, { content:Qp(totCap+utilidad),  styles:{...tblBody,halign:'right',fontStyle:'bold'} }],
-            ],
-            foot: [[{ content:'PASIVO + PATRIMONIO', styles:{...tblTotal,textColor:[88,86,214]} }, { content:Qp(totPasCap), styles:{...tblTotal,halign:'right',textColor:[88,86,214]} }]],
-            headStyles: tblHead, bodyStyles: tblBody, footStyles: tblTotal,
-            margin:{left:14,right:14}, theme:'plain',
-          })
-
-          doc.save(`balance-general-${periodoLabel.toLowerCase().replace(' ','-')}.pdf`)
+    const w = window.open('', '_blank')
+    if (!w) return
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
+<title>Balance General — ${esc(periodoLabel)}</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Arial,sans-serif;font-size:9pt;color:#000;padding:14mm 18mm}
+  .toolbar{position:fixed;top:10px;right:10px;display:flex;gap:8px;z-index:999}
+  .toolbar button{padding:7px 14px;border:none;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer}
+  .btn-print{background:#1a56db;color:#fff}
+  .btn-close{background:#e5e7eb;color:#333}
+  .enc{text-align:center;margin-bottom:14px;line-height:1.45}
+  .enc .emp{font-size:11pt;font-weight:bold;text-transform:uppercase}
+  .enc h1{font-size:11pt;font-weight:bold;text-transform:uppercase;margin-top:2px}
+  .enc .per{font-size:9pt}
+  .enc .exp{font-size:8pt;color:#444}
+  table{border-collapse:collapse;width:100%}
+  th{background:#e8e8e8;font-weight:bold;font-size:8.5pt;padding:4px 6px;border:1px solid #666;text-align:center}
+  td{font-size:8.5pt;padding:3px 6px;border:1px solid #ccc}
+  td.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  td.cod{width:70px;text-align:center}
+  th:last-child{width:140px}
+  tr.sec td{background:#e8e8e8;font-weight:bold;border:1px solid #666;text-transform:uppercase}
+  tr.tot td{font-weight:bold;background:#f0f0f0;border:1px solid #666}
+  tr.sp td{border:none;height:8px;padding:0}
+  tr.final td{font-weight:bold;background:#e8e8e8;border:1px solid #666;border-top:2px solid #000;border-bottom:3px double #000;padding:5px 6px}
+  td.res{font-style:italic}
+  .firmas{display:flex;justify-content:space-around;margin-top:70px}
+  .firmas div{width:38%;border-top:1px solid #000;text-align:center;padding-top:4px;font-size:8.5pt}
+  .gen{margin-top:18px;font-size:7pt;color:#666;text-align:right}
+  @media print{.toolbar{display:none}@page{size:letter portrait;margin:12mm}body{padding:0}}
+</style></head><body>
+<div class="toolbar">
+  <button class="btn-print" onclick="window.print()">🖨️ Imprimir / Guardar PDF</button>
+  <button class="btn-close" onclick="window.close()">✕ Cerrar</button>
+</div>
+<div class="enc">
+  ${empresaNombre ? `<div class="emp">${esc(empresaNombre)}</div>` : ''}
+  <h1>Balance General</h1>
+  <div class="per">${corte}</div>
+  <div class="exp">(Cifras expresadas en Quetzales)</div>
+</div>
+<table>
+  <thead><tr><th>Código</th><th>Cuenta</th><th>Saldo</th></tr></thead>
+  <tbody>
+    ${seccion('ACTIVO', filas(cActivos), totAct)}
+    ${seccion('PASIVO', filas(cPasivos), totPas)}
+    ${seccion('CAPITAL', filas(cCapital) + `<tr><td class="cod">—</td><td class="cta res">${utilidad>=0 ? 'Utilidad del ejercicio' : 'Pérdida del ejercicio'}</td><td class="r">${fmt(utilidad)}</td></tr>`, totCap+utilidad)}
+    <tr class="final"><td></td><td>TOTAL PASIVO + CAPITAL</td><td class="r">${fmt(totPasCap)}</td></tr>
+  </tbody>
+</table>
+<div class="firmas"><div>Contador</div><div>Propietario / Representante Legal</div></div>
+<div class="gen">Generado: ${new Date().toLocaleDateString('es-GT', { day:'2-digit', month:'2-digit', year:'numeric' })}</div>
+</body></html>`)
+    w.document.close()
   }
 
   return (
