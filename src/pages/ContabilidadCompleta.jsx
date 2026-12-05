@@ -2315,99 +2315,100 @@ function ResultadosTab({ cuentas, asientos, empresaNombre = '' }) {
   )}
 
   const descargarPDF = () => {
-    const doc = initPDF('ESTADO DE RESULTADOS',
-      usandoRango
-        ? `Período: ${fechaDesde} al ${fechaHasta}`
-        : trimestres.length === 1
-          ? `Período: ${TRIM_LABELS[trimestres[0]-1]} ${ano} (${MESES_ES[TRIM_MESES[trimestres[0]][0]-1]} – ${MESES_ES[TRIM_MESES[trimestres[0]][2]-1]})`
-          : trimestres.length > 1
-            ? `Período: ${trimLabelStr} ${ano}`
-            : mes !== null ? `Período: ${MESES_ES[mes-1]} ${ano}`
-            : `Período: 1 de enero al 31 de diciembre de ${ano}`,
-      empresaNombre)
-    const col = { 0:{cellWidth:24}, 2:{cellWidth:46, halign:'right'} }
+    const fmt = v => { const n = Number(v||0); const s = Math.abs(n).toLocaleString('es-GT', { minimumFractionDigits:2, maximumFractionDigits:2 }); return n < 0 ? `(${s})` : s }
+    const esc = t => String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    const mesMin = m => MESES_ES[m-1].toLowerCase()
+    const ultimo = m => new Date(ano, m, 0).getDate()
+    const fechaLarga = s => { const [y,m,d] = s.split('-').map(Number); return `${d} de ${mesMin(m)} de ${y}` }
+    const consecutivos = trimestresOrd.every((t,i) => i===0 || t === trimestresOrd[i-1]+1)
+    const periodo = usandoRango
+      ? `Del ${fechaLarga(fechaDesde)} al ${fechaLarga(fechaHasta)}`
+      : trimestres.length && consecutivos
+        ? (() => { const ini = TRIM_MESES[trimestresOrd[0]][0], fin = TRIM_MESES[trimestresOrd[trimestresOrd.length-1]][2]
+            return `Del 1 de ${mesMin(ini)} al ${ultimo(fin)} de ${mesMin(fin)} de ${ano}` })()
+        : trimestres.length ? `${trimLabelStr} ${ano}`
+        : mes !== null ? `Del 1 al ${ultimo(mes)} de ${mesMin(mes)} de ${ano}`
+        : `Del 1 de enero al 31 de diciembre de ${ano}`
+    const fila = c => `<tr><td class="cod">${esc(c.codigo)}</td><td class="cta">${esc(c.nombre)}</td><td class="r">${fmt(getSaldo(c))}</td></tr>`
+    const filas = lista => lista.filter(c => getSaldo(c) !== 0).map(fila).join('')
+    const sp = `<tr class="sp"><td colspan="3"></td></tr>`
 
-    // ── INGRESOS ──────────────────────────────────────────────────
-    autoTable(doc, {
-      startY: 47,
-      head: [[{ content: 'INGRESOS', colSpan:3, styles: tblHead }]],
-      body: ingresos.filter(c=>getSaldo(c)!==0).map(c=>[c.codigo, c.nombre, Qp(getSaldo(c))]),
-      foot: [[{ content:'TOTAL INGRESOS', colSpan:2, styles:tblTotal }, { content:Qp(totIng), styles:{...tblTotal,halign:'right'} }]],
-      headStyles: tblHead, bodyStyles: tblBody, footStyles: tblTotal,
-      alternateRowStyles: tblAlt, columnStyles: col, margin:{left:14,right:14}, theme:'plain',
-    })
+    const gastosHTML = gruposGastos.map(({ label, cuentas: gc }) => {
+      const f = gc.filter(c => getSaldo(c) !== 0)
+      if (!f.length) return ''
+      const sub = gc.reduce((s,c) => s+getSaldo(c), 0)
+      return `<tr class="grp"><td colspan="3">${esc(label)}</td></tr>${f.map(fila).join('')}
+        <tr class="sub"><td></td><td>Subtotal ${esc(label)}</td><td class="r">${fmt(sub)}</td></tr>`
+    }).join('')
+    const hayISR = gastosISR.some(c => getSaldo(c) !== 0)
 
-    // ── COSTOS Y GASTOS OPERATIVOS por grupo ─────────────────────
-    const gastosBody = []
-    gruposGastos.forEach(({ label, cuentas: gc }) => {
-      const filas = gc.filter(c=>getSaldo(c)!==0)
-      if (!filas.length) return
-      const subTotal = gc.reduce((s,c)=>s+getSaldo(c),0)
-      gastosBody.push([{ content: label, colSpan:3, styles: tblGroup }])
-      filas.forEach((c, idx) => gastosBody.push([
-        { content: c.codigo, styles: { ...tblBody, fillColor: idx%2===0 ? [255,255,255] : [248,250,252] } },
-        { content: c.nombre, styles: { ...tblBody, fillColor: idx%2===0 ? [255,255,255] : [248,250,252] } },
-        { content: Qp(getSaldo(c)), styles: { ...tblBody, halign:'right', fillColor: idx%2===0 ? [255,255,255] : [248,250,252] } },
-      ]))
-      gastosBody.push([
-        { content: '', styles: tblFoot },
-        { content: `Subtotal ${label}`, styles: tblFoot },
-        { content: Qp(subTotal), styles: { ...tblFoot, halign:'right' } },
-      ])
-    })
-    autoTable(doc, {
-      startY: doc.lastAutoTable.finalY + 5,
-      head: [[{ content: 'COSTOS Y GASTOS OPERATIVOS', colSpan:3, styles: tblHead }]],
-      body: gastosBody,
-      foot: [[{ content:'TOTAL COSTOS Y GASTOS OPERATIVOS', colSpan:2, styles:tblTotal }, { content:Qp(totGasOp), styles:{...tblTotal,halign:'right'} }]],
-      headStyles: tblHead, bodyStyles: tblBody, footStyles: tblTotal,
-      columnStyles: col, margin:{left:14,right:14}, theme:'plain',
-    })
-    // ── UTILIDAD ANTES DE ISR ─────────────────────────────────────
-    autoTable(doc, {
-      startY: doc.lastAutoTable.finalY + 4,
-      body: [[
-        { content: '', styles: { ...tblTotal, cellPadding:{top:4,bottom:4,left:6,right:6} } },
-        { content: 'UTILIDAD ANTES DE ISR', styles: { ...tblTotal, cellPadding:{top:4,bottom:4,left:6,right:6} } },
-        { content: Qp(utilAntesISR), styles: { ...tblTotal, halign:'right', cellPadding:{top:4,bottom:4,left:6,right:6} } },
-      ]],
-      columnStyles: col, margin:{left:14,right:14}, theme:'plain',
-      tableLineWidth: 0.2, tableLineColor: [203,213,225],
-    })
-    // ── IMPUESTO SOBRE LA RENTA ───────────────────────────────────
-    const isrFilas = gastosISR.filter(c=>getSaldo(c)!==0)
-    if (isrFilas.length > 0) {
-      autoTable(doc, {
-        startY: doc.lastAutoTable.finalY + 5,
-        head: [[{ content: 'IMPUESTO SOBRE LA RENTA', colSpan:3, styles: tblHead }]],
-        body: isrFilas.map((c,idx) => [
-          { content: c.codigo, styles: { ...tblBody, fillColor: idx%2===0 ? [255,255,255] : [248,250,252] } },
-          { content: c.nombre, styles: { ...tblBody, fillColor: idx%2===0 ? [255,255,255] : [248,250,252] } },
-          { content: Qp(getSaldo(c)), styles: { ...tblBody, halign:'right', fillColor: idx%2===0 ? [255,255,255] : [248,250,252] } },
-        ]),
-        foot: [[{ content:'ISR DEL PERÍODO', colSpan:2, styles:tblTotal }, { content:Qp(totISR), styles:{...tblTotal,halign:'right'} }]],
-        headStyles: tblHead, bodyStyles: tblBody, footStyles: tblTotal,
-        columnStyles: col, margin:{left:14,right:14}, theme:'plain',
-      })
-    }
-    // ── UTILIDAD NETA DEL PERÍODO ─────────────────────────────────
-    const esUtil   = utilNeta >= 0
-    const resColor = esUtil ? [21,128,61] : [185,28,28]
-    const resBg    = esUtil ? [240,253,244] : [254,242,242]
-    autoTable(doc, {
-      startY: doc.lastAutoTable.finalY + 8,
-      body: [[
-        { content: '', styles: { fontStyle:'bold', fontSize:10, fillColor:resBg, textColor:[15,23,42], cellPadding:{top:5,bottom:5,left:6,right:6} } },
-        { content: esUtil ? 'UTILIDAD NETA DEL PERÍODO' : 'PÉRDIDA NETA DEL PERÍODO',
-          styles: { fontStyle:'bold', fontSize:10, fillColor:resBg, textColor:[15,23,42], cellPadding:{top:5,bottom:5,left:6,right:6} } },
-        { content: Qp(Math.abs(utilNeta)),
-          styles: { fontStyle:'bold', fontSize:10, halign:'right', fillColor:resBg, textColor:resColor, cellPadding:{top:5,bottom:5,left:6,right:6} } },
-      ]],
-      columnStyles: col, margin:{left:14,right:14}, theme:'plain',
-      tableLineWidth: 0.3, tableLineColor: resColor,
-    })
-
-    doc.save(`estado-resultados-${periodoLabel.toLowerCase().replace(' ','-')}.pdf`)
+    const w = window.open('', '_blank')
+    if (!w) return
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
+<title>Estado de Resultados — ${esc(periodoLabel)}</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Arial,sans-serif;font-size:9pt;color:#000;padding:14mm 18mm}
+  .toolbar{position:fixed;top:10px;right:10px;display:flex;gap:8px;z-index:999}
+  .toolbar button{padding:7px 14px;border:none;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer}
+  .btn-print{background:#1a56db;color:#fff}
+  .btn-close{background:#e5e7eb;color:#333}
+  .enc{text-align:center;margin-bottom:14px;line-height:1.45}
+  .enc .emp{font-size:11pt;font-weight:bold;text-transform:uppercase}
+  .enc h1{font-size:11pt;font-weight:bold;text-transform:uppercase;margin-top:2px}
+  .enc .per{font-size:9pt}
+  .enc .exp{font-size:8pt;color:#444}
+  table{border-collapse:collapse;width:100%}
+  th{background:#e8e8e8;font-weight:bold;font-size:8.5pt;padding:4px 6px;border:1px solid #666;text-align:center}
+  th:last-child{width:140px}
+  td{font-size:8.5pt;padding:3px 6px;border:1px solid #ccc}
+  td.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  td.cod{width:70px;text-align:center}
+  tr.sec td{background:#e8e8e8;font-weight:bold;border:1px solid #666;text-transform:uppercase}
+  tr.grp td{font-weight:bold;font-style:italic;background:#fafafa}
+  tr.sub td{font-weight:bold;color:#333}
+  tr.tot td{font-weight:bold;background:#f0f0f0;border:1px solid #666}
+  tr.sp td{border:none;height:8px;padding:0}
+  tr.final td{font-weight:bold;background:#e8e8e8;border:1px solid #666;border-top:2px solid #000;border-bottom:3px double #000;padding:5px 6px}
+  .firmas{display:flex;justify-content:space-around;margin-top:70px}
+  .firmas div{width:38%;border-top:1px solid #000;text-align:center;padding-top:4px;font-size:8.5pt}
+  .gen{margin-top:18px;font-size:7pt;color:#666;text-align:right}
+  @media print{.toolbar{display:none}@page{size:letter portrait;margin:12mm}body{padding:0}}
+</style></head><body>
+<div class="toolbar">
+  <button class="btn-print" onclick="window.print()">🖨️ Imprimir / Guardar PDF</button>
+  <button class="btn-close" onclick="window.close()">✕ Cerrar</button>
+</div>
+<div class="enc">
+  ${empresaNombre ? `<div class="emp">${esc(empresaNombre)}</div>` : ''}
+  <h1>Estado de Resultados</h1>
+  <div class="per">${periodo}</div>
+  <div class="exp">(Cifras expresadas en Quetzales)</div>
+</div>
+<table>
+  <thead><tr><th>Código</th><th>Cuenta</th><th>Monto</th></tr></thead>
+  <tbody>
+    <tr class="sec"><td colspan="3">Ingresos</td></tr>
+    ${filas(ingresos)}
+    <tr class="tot"><td></td><td>TOTAL INGRESOS</td><td class="r">${fmt(totIng)}</td></tr>
+    ${sp}
+    <tr class="sec"><td colspan="3">Costos y Gastos Operativos</td></tr>
+    ${gastosHTML}
+    <tr class="tot"><td></td><td>TOTAL COSTOS Y GASTOS OPERATIVOS</td><td class="r">${fmt(totGasOp)}</td></tr>
+    ${sp}
+    <tr class="tot"><td></td><td>UTILIDAD ANTES DE ISR</td><td class="r">${fmt(utilAntesISR)}</td></tr>
+    ${sp}
+    ${hayISR ? `<tr class="sec"><td colspan="3">Impuesto Sobre la Renta</td></tr>
+    ${filas(gastosISR)}
+    <tr class="tot"><td></td><td>ISR DEL PERÍODO</td><td class="r">${fmt(totISR)}</td></tr>
+    ${sp}` : ''}
+    <tr class="final"><td></td><td>${utilNeta >= 0 ? 'UTILIDAD NETA DEL PERÍODO' : 'PÉRDIDA NETA DEL PERÍODO'}</td><td class="r">${fmt(utilNeta)}</td></tr>
+  </tbody>
+</table>
+<div class="firmas"><div>Contador</div><div>Propietario / Representante Legal</div></div>
+<div class="gen">Generado: ${new Date().toLocaleDateString('es-GT', { day:'2-digit', month:'2-digit', year:'numeric' })}</div>
+</body></html>`)
+    w.document.close()
   }
 
   return (
