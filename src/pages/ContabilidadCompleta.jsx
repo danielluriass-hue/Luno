@@ -3870,10 +3870,10 @@ function NotasTab({ empresaId, userId }) {
 
 const TABS_LIST = [
   { key:'CATALOGO',    label:'Catálogo' },
-  { key:'DIARIO',      label:'Libro Diario' },
   { key:'RETENCIONES', label:'Retenciones' },
   { key:'VENTAS',      label:'L. Ventas' },
   { key:'COMPRAS',     label:'L. Compras' },
+  { key:'DIARIO',      label:'Libro Diario' },
   { key:'MAYOR',      label:'Libro Mayor' },
   { key:'RESULTADOS', label:'Est. Resultados' },
   { key:'BALANCE',    label:'Balance Gral.' },
