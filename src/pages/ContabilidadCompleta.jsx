@@ -603,7 +603,6 @@ function DiarioTab({ cuentas, asientos, onReload, userId, empresaId, empresaNomb
           <span style={{ fontSize:'13px', color:'var(--text-muted)' }}>Período: <strong style={{ color:'var(--text-1)' }}>{periodoLabel}</strong> — {filtered.length} asientos</span>
           <div style={{ marginLeft:'auto', display:'flex', gap:'8px' }}>
             <button onClick={() => {
-              const TIPO_TXT = { GENERAL:'General', VENTA:'Venta', COMPRA:'Compra' }
               let totD = 0, totH = 0
               const cuerpo = filtered.map((a, i) => {
                 const anulado = a.estado === 'ANULADO'
@@ -612,7 +611,7 @@ function DiarioTab({ cuentas, asientos, onReload, userId, empresaId, empresaNomb
                 const sumaH = lineas.reduce((s,l)=>s+(parseFloat(l.credito)||0),0)
                 if (!anulado) { totD += sumaD; totH += sumaH }
                 const datos = [
-                  `Partida No. ${i+1}`, fechaCorta(a.fecha), TIPO_TXT[a.tipo] || a.tipo,
+                  `Partida No. ${i+1}`, fechaCorta(a.fecha),
                   a.no_factura ? `Doc. ${escHTML(a.no_factura)}` : '', a.nit ? `NIT ${escHTML(a.nit)}` : '',
                 ].filter(Boolean).join(' &nbsp;·&nbsp; ')
                 return `<tbody class="${anulado ? 'anulada' : ''}">
