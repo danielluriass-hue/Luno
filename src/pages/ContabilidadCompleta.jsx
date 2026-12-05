@@ -15,6 +15,70 @@ const Q = (n) => {
 
 const Qp = (n) => `Q ${Number(n||0).toLocaleString('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
+// ── Reportes imprimibles con formato formal (mismo estilo que los libros SAT) ──
+// Negativos entre paréntesis, convención contable.
+const fmtCont = (v) => {
+  const n = Number(v||0)
+  const s = Math.abs(n).toLocaleString('es-GT', { minimumFractionDigits:2, maximumFractionDigits:2 })
+  return n < 0 ? `(${s})` : s
+}
+const escHTML = (t) => String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+const fechaCorta = (d) => d ? d.split('-').reverse().join('/') : ''
+// "Del 1 al 31 de octubre de 2026" o "Del 1 de enero al 31 de diciembre de 2026"
+const periodoFormal = (ano, mes) => mes
+  ? `Del 1 al ${new Date(ano, mes, 0).getDate()} de ${MESES[mes-1].toLowerCase()} de ${ano}`
+  : `Del 1 de enero al 31 de diciembre de ${ano}`
+
+const abrirReporteFormal = ({ titulo, periodo, empresa, contenido, css = '', firmas = false }) => {
+  const w = window.open('', '_blank')
+  if (!w) return
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
+<title>${escHTML(titulo)} — ${escHTML(periodo)}</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Arial,sans-serif;font-size:9pt;color:#000;padding:14mm 18mm}
+  .toolbar{position:fixed;top:10px;right:10px;display:flex;gap:8px;z-index:999}
+  .toolbar button{padding:7px 14px;border:none;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer}
+  .btn-print{background:#1a56db;color:#fff}
+  .btn-close{background:#e5e7eb;color:#333}
+  .enc{text-align:center;margin-bottom:14px;line-height:1.45}
+  .enc .emp{font-size:11pt;font-weight:bold;text-transform:uppercase}
+  .enc h1{font-size:11pt;font-weight:bold;text-transform:uppercase;margin-top:2px}
+  .enc .per{font-size:9pt}
+  .enc .exp{font-size:8pt;color:#444}
+  table{border-collapse:collapse;width:100%}
+  th{background:#e8e8e8;font-weight:bold;font-size:8pt;padding:4px 6px;border:1px solid #666;text-align:center}
+  td{font-size:8pt;padding:3px 6px;border:1px solid #ccc;vertical-align:top}
+  td.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  td.c{text-align:center;white-space:nowrap}
+  tr.sec td{background:#e8e8e8;font-weight:bold;border:1px solid #666}
+  tr.tot td{font-weight:bold;background:#f0f0f0;border:1px solid #666}
+  tr.sp td{border:none;height:8px;padding:0}
+  tr.final td{font-weight:bold;background:#e8e8e8;border:1px solid #666;border-top:2px solid #000;border-bottom:3px double #000;padding:5px 6px}
+  tbody tr{page-break-inside:avoid}
+  .firmas{display:flex;justify-content:space-around;margin-top:70px}
+  .firmas div{width:38%;border-top:1px solid #000;text-align:center;padding-top:4px;font-size:8.5pt}
+  .gen{margin-top:18px;font-size:7pt;color:#666;text-align:right}
+  ${css}
+  @media print{.toolbar{display:none}@page{size:letter portrait;margin:12mm}body{padding:0}}
+</style></head><body>
+<div class="toolbar">
+  <button class="btn-print" onclick="window.print()">🖨️ Imprimir / Guardar PDF</button>
+  <button class="btn-close" onclick="window.close()">✕ Cerrar</button>
+</div>
+<div class="enc">
+  ${empresa ? `<div class="emp">${escHTML(empresa)}</div>` : ''}
+  <h1>${escHTML(titulo)}</h1>
+  <div class="per">${escHTML(periodo)}</div>
+  <div class="exp">(Cifras expresadas en Quetzales)</div>
+</div>
+${contenido}
+${firmas ? '<div class="firmas"><div>Contador</div><div>Propietario / Representante Legal</div></div>' : ''}
+<div class="gen">Generado: ${new Date().toLocaleDateString('es-GT', { day:'2-digit', month:'2-digit', year:'numeric' })}</div>
+</body></html>`)
+  w.document.close()
+}
+
 const initPDF = (titulo, subtitulo = '', empresa = '') => {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' })
   const fecha = new Date().toLocaleDateString('es-GT', { day:'2-digit', month:'2-digit', year:'numeric' })
@@ -498,7 +562,7 @@ function CatalogTab({ cuentas, onReload, userId, empresaId }) {
 
 // ── MÓDULO 2: LIBRO DIARIO ───────────────────────────────────────────────────
 
-function DiarioTab({ cuentas, asientos, onReload, userId, empresaId }) {
+function DiarioTab({ cuentas, asientos, onReload, userId, empresaId, empresaNombre = '' }) {
   const _hoyY = new Date().getFullYear()
   const _anos = [...new Set(asientos.map(a => new Date(a.fecha+'T00:00:00').getFullYear()))].sort((a,b)=>b-a)
   const [year, setYear] = useState(() => _anos.includes(_hoyY) ? _hoyY : (_anos[0] || _hoyY))
@@ -539,55 +603,49 @@ function DiarioTab({ cuentas, asientos, onReload, userId, empresaId }) {
           <span style={{ fontSize:'13px', color:'var(--text-muted)' }}>Período: <strong style={{ color:'var(--text-1)' }}>{periodoLabel}</strong> — {filtered.length} asientos</span>
           <div style={{ marginLeft:'auto', display:'flex', gap:'8px' }}>
             <button onClick={() => {
-              const doc = initPDF(`Libro Diario — ${periodoLabel}`, `${filtered.length} asientos`)
-            const body = []
-            filtered.forEach((a, i) => {
-              const rowBg = i % 2 === 0 ? [255,255,255] : [250,250,252]
-              const lineas = (a.conta_lineas||[]).sort((x,y)=>x.orden-y.orden)
-              const sumaD = lineas.reduce((s,l)=>s+(l.debito||0),0)
-              const sumaH = lineas.reduce((s,l)=>s+(l.credito||0),0)
-              body.push([
-                { content: i+1, styles: { fontStyle:'bold', fillColor:rowBg } },
-                { content: a.fecha, styles: { fontStyle:'bold', fillColor:rowBg } },
-                { content: a.tipo, styles: { fontStyle:'bold', fillColor:rowBg } },
-                { content: a.no_factura||'–', styles: { fontStyle:'bold', fillColor:rowBg } },
-                { content: a.nit||'–', styles: { fontStyle:'bold', fillColor:rowBg } },
-                { content: '–', styles:{ halign:'right', fillColor:rowBg, textColor:[180,180,180] } },
-                { content: '–', styles:{ halign:'right', fillColor:rowBg, textColor:[180,180,180] } },
-              ])
-              lineas.forEach(l => {
-                const nombre = l.conta_cuentas ? `${l.conta_cuentas.codigo} — ${l.conta_cuentas.nombre}` : '–'
-                body.push([
-                  { content:'', styles:{ fillColor:[245,245,250] } },
-                  { content: nombre, colSpan:4, styles:{ fillColor:[245,245,250], fontSize:7, textColor:[90,90,110], fontStyle:'italic' } },
-                  { content: l.debito>0 ? Qp(l.debito):'–', styles:{ fillColor:[245,245,250], fontSize:7, halign:'right', textColor:[15,23,42] } },
-                  { content: l.credito>0 ? Qp(l.credito):'–', styles:{ fillColor:[245,245,250], fontSize:7, halign:'right', textColor:[15,23,42] } },
-                ])
+              const TIPO_TXT = { GENERAL:'General', VENTA:'Venta', COMPRA:'Compra' }
+              let totD = 0, totH = 0
+              const cuerpo = filtered.map((a, i) => {
+                const anulado = a.estado === 'ANULADO'
+                const lineas = [...(a.conta_lineas||[])].sort((x,y)=>(x.orden||0)-(y.orden||0))
+                const sumaD = lineas.reduce((s,l)=>s+(parseFloat(l.debito)||0),0)
+                const sumaH = lineas.reduce((s,l)=>s+(parseFloat(l.credito)||0),0)
+                if (!anulado) { totD += sumaD; totH += sumaH }
+                const datos = [
+                  `Partida No. ${i+1}`, fechaCorta(a.fecha), TIPO_TXT[a.tipo] || a.tipo,
+                  a.no_factura ? `Doc. ${escHTML(a.no_factura)}` : '', a.nit ? `NIT ${escHTML(a.nit)}` : '',
+                ].filter(Boolean).join(' &nbsp;·&nbsp; ')
+                return `<tbody class="${anulado ? 'anulada' : ''}">
+                  <tr class="pda"><td colspan="4">${datos}${anulado ? ' &nbsp;<span class="tag">ANULADA — no suma</span>' : ''}</td></tr>
+                  ${lineas.map(l => {
+                    const d = parseFloat(l.debito)||0, h = parseFloat(l.credito)||0
+                    return `<tr><td class="c">${escHTML(l.conta_cuentas?.codigo || '')}</td>
+                      <td class="${h && !d ? 'hab' : ''}">${escHTML(l.conta_cuentas?.nombre || '–')}</td>
+                      <td class="r">${d ? fmtCont(d) : ''}</td><td class="r">${h ? fmtCont(h) : ''}</td></tr>`
+                  }).join('')}
+                  <tr class="vc"><td></td><td>V/ ${escHTML(a.descripcion || '')}</td><td class="r">${fmtCont(sumaD)}</td><td class="r">${fmtCont(sumaH)}</td></tr>
+                  <tr class="sp"><td colspan="4"></td></tr>
+                </tbody>`
+              }).join('')
+              abrirReporteFormal({
+                titulo: 'Libro Diario',
+                periodo: periodoFormal(year, mes),
+                empresa: empresaNombre,
+                css: `th:nth-child(1){width:60px} th:nth-child(3),th:nth-child(4){width:110px}
+                  tbody{page-break-inside:avoid}
+                  tr.pda td{background:#f0f0f0;font-weight:bold;border:1px solid #666}
+                  td.hab{padding-left:28px}
+                  tr.vc td{font-style:italic;border-top:1px solid #666}
+                  tr.vc td.r{font-style:normal;font-weight:bold;border-top:1px solid #000}
+                  tbody.anulada td{color:#999}
+                  .tag{font-size:7pt;font-weight:bold;color:#b91c1c}`,
+                contenido: `<table>
+                  <thead><tr><th>Código</th><th>Cuenta / Concepto</th><th>Debe</th><th>Haber</th></tr></thead>
+                  ${cuerpo}
+                  <tbody><tr class="final"><td></td><td>TOTALES DEL PERÍODO (${filtered.filter(a=>a.estado!=='ANULADO').length} partidas)</td>
+                    <td class="r">${fmtCont(totD)}</td><td class="r">${fmtCont(totH)}</td></tr></tbody>
+                </table>`,
               })
-              body.push([
-                { content:'', styles:{ fillColor:[235,238,245] } },
-                { content: a.descripcion, colSpan:4, styles:{ fillColor:[235,238,245], fontSize:7.5, textColor:[60,60,80], fontStyle:'italic', cellPadding:{top:3,bottom:5,left:6,right:6} } },
-                { content: sumaD>0 ? Qp(sumaD):'–', styles:{ fillColor:[235,238,245], fontSize:7.5, fontStyle:'bold', halign:'right', textColor:[15,23,42], cellPadding:{top:3,bottom:5,left:4,right:6} } },
-                { content: sumaH>0 ? Qp(sumaH):'–', styles:{ fillColor:[235,238,245], fontSize:7.5, fontStyle:'bold', halign:'right', textColor:[15,23,42], cellPadding:{top:3,bottom:5,left:4,right:6} } },
-              ])
-            })
-            autoTable(doc, {
-              startY: 36,
-              head: [['#','Fecha','Tipo','Factura','NIT','Debe','Haber']],
-              body,
-              headStyles: { fillColor:[88,86,214], fontSize:8 },
-              bodyStyles: { fontSize:8 },
-              columnStyles: {
-                0: { cellWidth:8 },
-                1: { cellWidth:24 },
-                2: { cellWidth:20 },
-                3: { cellWidth:24 },
-                4: { cellWidth:18 },
-                5: { cellWidth:47, halign:'right' },
-                6: { cellWidth:47, halign:'right' },
-              },
-            })
-              doc.save(`libro-diario-${periodoLabel.toLowerCase().replace(' ', '-')}.pdf`)
             }} style={{ padding:'7px 14px', borderRadius:'8px', border:'1.5px solid var(--accent)', background:'transparent', color:'var(--accent)', fontWeight:'600', fontSize:'12px', cursor:'pointer' }}>Descargar PDF</button>
             <button onClick={() => setModal({ mode:'new' })} style={btn()}>+ Nuevo asiento</button>
           </div>
@@ -2126,38 +2184,33 @@ function MayorTab({ cuentas, asientos, empresaNombre = '' }) {
           Período: <strong style={{ color:'var(--text-1)' }}>{periodoLabel}</strong> — solo asientos activos
         </div>
         <button onClick={() => {
-          const doc = initPDF('LIBRO MAYOR', periodoLabel, empresaNombre)
-          const colMov = { 0:{cellWidth:22}, 1:{cellWidth:20}, 2:{cellWidth:'auto'}, 3:{cellWidth:28,halign:'right'}, 4:{cellWidth:28,halign:'right'}, 5:{cellWidth:30,halign:'right'} }
-          let y = 47
-          rows.forEach((r) => {
-            if (y > 240) { doc.addPage(); y = 14 }
-            const saldoFinal = getSaldo(r)
+          const cuerpo = rows.map(r => {
             const movsSorted = [...r.movs].sort((a,b)=>a.fecha.localeCompare(b.fecha))
             const ld = lastDate(r.movs)
-            const movRows = [
-              [{ content:`Saldo inicial: ${Qp(Math.abs(r.saldoIni))}`, colSpan:6, styles:{ ...tblBody, fontStyle:'italic', fontSize:7, textColor:[100,116,139] } }],
-              ...movsSorted.map((m,i) => {
-                const sRun = getSaldoRun(r.cuenta, r.saldoIni, movsSorted, i)
-                return [m.fecha ? fmtDate(m.fecha):'', m.doc||'', m.desc, m.deb>0?Qp(m.deb):'–', m.cre>0?Qp(m.cre):'–', Qp(Math.abs(sRun))]
-              })
-            ]
-            autoTable(doc, {
-              startY: y,
-              head: [
-                [{ content:`${r.cuenta.codigo}   ${r.cuenta.nombre}`, colSpan:6, styles:tblGroup }],
-                ['Fecha','Doc.','Descripción','Debe','Haber','Saldo'].map((h,i)=>({ content:h, styles:{ ...tblHead, halign:i>=3?'right':'left' } })),
-              ],
-              body: movRows,
-              foot: [[{ content: ld ? `Saldo final al ${fmtDate(ld)}` : 'Saldo final', colSpan:5, styles:tblFoot },
-                      { content: Qp(Math.abs(saldoFinal)), styles:{ ...tblFoot, halign:'right' } }]],
-              headStyles: tblGroup, bodyStyles: { ...tblBody, fontSize:7.5 },
-              footStyles: { ...tblFoot, fontSize:7.5 },
-              alternateRowStyles: tblAlt, columnStyles: colMov,
-              margin: { left:14, right:14 }, theme:'plain',
-            })
-            y = doc.lastAutoTable.finalY + 5
+            return `<tbody>
+              <tr class="sec"><td colspan="6">${escHTML(r.cuenta.codigo)} &nbsp;—&nbsp; ${escHTML(r.cuenta.nombre)}</td></tr>
+              <tr class="ini"><td colspan="5">Saldo inicial</td><td class="r">${fmtCont(r.saldoIni)}</td></tr>
+              ${movsSorted.map((m,i) => `<tr>
+                <td class="c">${fechaCorta(m.fecha)}</td><td class="c">${escHTML(m.doc||'')}</td><td>${escHTML(m.desc||'')}</td>
+                <td class="r">${m.deb>0 ? fmtCont(m.deb) : ''}</td><td class="r">${m.cre>0 ? fmtCont(m.cre) : ''}</td>
+                <td class="r">${fmtCont(getSaldoRun(r.cuenta, r.saldoIni, movsSorted, i))}</td></tr>`).join('')}
+              <tr class="tot"><td colspan="3">${ld ? `Saldo final al ${fechaCorta(ld)}` : 'Saldo final'}</td>
+                <td class="r">${fmtCont(r.deb)}</td><td class="r">${fmtCont(r.cre)}</td><td class="r">${fmtCont(getSaldo(r))}</td></tr>
+              <tr class="sp"><td colspan="6"></td></tr>
+            </tbody>`
+          }).join('')
+          abrirReporteFormal({
+            titulo: 'Libro Mayor',
+            periodo: periodoFormal(ano, mes),
+            empresa: empresaNombre,
+            css: `th:nth-child(1){width:70px} th:nth-child(2){width:80px} th:nth-child(4),th:nth-child(5),th:nth-child(6){width:95px}
+              tr.ini td{font-style:italic;color:#444;background:#fafafa}
+              tr.ini td.r{font-style:normal}`,
+            contenido: `<table>
+              <thead><tr><th>Fecha</th><th>Doc.</th><th>Descripción</th><th>Debe</th><th>Haber</th><th>Saldo</th></tr></thead>
+              ${cuerpo}
+            </table>`,
           })
-          doc.save(`libro-mayor-${ano}${mes ? '-'+String(mes).padStart(2,'0') : ''}.pdf`)
         }} style={{ padding:'7px 14px', borderRadius:'8px', border:'1.5px solid var(--accent)', background:'transparent', color:'var(--accent)', fontWeight:'600', fontSize:'12px', cursor:'pointer' }}>Descargar PDF</button>
       </div>
       <table style={{ width:'100%', borderCollapse:'collapse' }}>
@@ -3984,7 +4037,7 @@ export default function ContabilidadCompleta({ userId, empresaId, empresaNombre 
       </div>
 
       {tab==='CATALOGO'   && <CatalogTab  cuentas={cuentas}  onReload={load} userId={userId} empresaId={empresaId} />}
-      {tab==='DIARIO'     && <DiarioTab   cuentas={cuentas}  asientos={asientos} onReload={load} userId={userId} empresaId={empresaId} />}
+      {tab==='DIARIO'     && <DiarioTab   cuentas={cuentas}  asientos={asientos} onReload={load} userId={userId} empresaId={empresaId} empresaNombre={empresaNombre} />}
       {tab==='RETENCIONES' && <LibroRetencionesTab empresaId={empresaId} userId={userId} empresaNombre={empresaNombre} />}
       {tab==='VENTAS'      && <LibroSATTab tipo="VENTA"  empresaId={empresaId} userId={userId} empresaNombre={empresaNombre} />}
       {tab==='COMPRAS'     && <LibroSATTab tipo="COMPRA" empresaId={empresaId} userId={userId} empresaNombre={empresaNombre} />}
