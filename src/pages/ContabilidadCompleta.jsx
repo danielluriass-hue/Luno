@@ -2573,6 +2573,202 @@ function ResultadosTab({ cuentas, asientos, empresaNombre = '' }) {
 
 // ── MÓDULO 7: BALANCE GENERAL ─────────────────────────────────────────────────
 
+// Detalle de una cuenta del Balance: movimientos del Libro Diario agrupados por mes.
+// detalle = { cuenta } para una cuenta, o { utilidad:true } para Utilidad/Pérdida del ejercicio.
+function DetalleCuentaModal({ detalle, asientos, cuentas, ano, periodoLabel, onClose }) {
+  const [mesAbierto, setMesAbierto] = useState(null)
+  const [asientoAbierto, setAsientoAbierto] = useState(null)
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const cuentaMap = Object.fromEntries(cuentas.map(c => [c.id, c]))
+  const esUtil = !!detalle.utilidad
+  const idsRes = new Set(cuentas.filter(c => c.tipo==='INGRESO' || c.tipo==='GASTO').map(c => c.id))
+  // Efecto en el saldo: cuenta deudora (Activo/Gasto) = Debe − Haber; acreedora = Haber − Debe.
+  // Para la utilidad: ingresos (H−D) − gastos (D−H) = H − D en ambos casos.
+  const signo = esUtil ? -1 : (['ACTIVO','GASTO'].includes(detalle.cuenta.tipo) ? 1 : -1)
+  const pertenece = (l) => esUtil ? idsRes.has(l.cuenta_id) : l.cuenta_id === detalle.cuenta.id
+
+  const movs = []
+  ;[...asientos].sort((a,b) => a.fecha.localeCompare(b.fecha)).forEach(a => {
+    (a.conta_lineas||[]).forEach((l, i) => {
+      if (!pertenece(l)) return
+      const deb = parseFloat(l.debito)||0, cre = parseFloat(l.credito)||0
+      movs.push({ key:`${a.id}-${i}`, a, l, deb, cre, efecto: signo*(deb-cre), mes: new Date(a.fecha+'T00:00:00').getMonth()+1 })
+    })
+  })
+
+  let acum = 0
+  const grupos = []
+  movs.forEach(m => {
+    let g = grupos[grupos.length-1]
+    if (!g || g.mes !== m.mes) { g = { mes:m.mes, deb:0, cre:0, efecto:0, movs:[] }; grupos.push(g) }
+    acum += m.efecto
+    g.deb += m.deb; g.cre += m.cre; g.efecto += m.efecto; g.movs.push({ ...m, saldo:acum })
+    g.saldo = acum
+  })
+  const totDeb = grupos.reduce((s,g)=>s+g.deb,0)
+  const totCre = grupos.reduce((s,g)=>s+g.cre,0)
+
+  // Para la utilidad, el detalle del mes se resume por cuenta en vez de movimiento por movimiento
+  const resumenPorCuenta = (g) => {
+    const m = {}
+    g.movs.forEach(x => { m[x.l.cuenta_id] = (m[x.l.cuenta_id]||0) + x.efecto })
+    return Object.entries(m).map(([id, v]) => ({ c: cuentaMap[id], v }))
+      .filter(x => x.c && Math.abs(x.v) >= 0.005)
+      .sort((a,b) => a.c.codigo.localeCompare(b.c.codigo))
+  }
+
+  const titulo = esUtil ? 'Utilidad / Pérdida del ejercicio' : `${detalle.cuenta.codigo} · ${detalle.cuenta.nombre}`
+  const num = { textAlign:'right', fontVariantNumeric:'tabular-nums', fontFamily:'var(--font-mono)', whiteSpace:'nowrap' }
+  const th = { padding:'8px 10px', fontSize:'11px', fontWeight:'700', color:'var(--text-muted)', textTransform:'uppercase', letterSpacing:'0.05em', borderBottom:'1px solid var(--border)' }
+  const colorSaldo = (v) => v < 0 ? 'var(--red)' : 'var(--text-1)'
+  const chevron = (open) => (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ transform: open?'rotate(90deg)':'none', transition:'transform .15s', flexShrink:0 }}><polyline points="9 18 15 12 9 6"/></svg>
+  )
+
+  return (
+    <div onClick={onClose} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.65)', zIndex:400, display:'flex', alignItems:'center', justifyContent:'center', padding:'20px' }}>
+      <div onClick={e=>e.stopPropagation()} style={{ background:'var(--card-bg)', borderRadius:'16px', width:'860px', maxWidth:'calc(100vw - 24px)', maxHeight:'88vh', display:'flex', flexDirection:'column', border:'1px solid var(--border)', boxShadow:'0 20px 60px rgba(0,0,0,0.5)' }}>
+        <div style={{ padding:'18px 22px', borderBottom:'1px solid var(--border)', display:'flex', justifyContent:'space-between', alignItems:'flex-start', gap:'12px' }}>
+          <div>
+            <div style={{ fontSize:'16px', fontWeight:'700', color:'var(--text-1)' }}>{titulo}</div>
+            <div style={{ fontSize:'12px', color:'var(--text-muted)', marginTop:'3px' }}>
+              {periodoLabel.startsWith('Año') ? `Enero – Diciembre ${ano}` : `Enero – ${periodoLabel}`} · {movs.length} movimiento{movs.length===1?'':'s'} del Libro Diario
+            </div>
+          </div>
+          <button onClick={onClose} title="Cerrar (Esc)" style={{ background:'none', border:'none', color:'var(--text-muted)', cursor:'pointer', fontSize:'20px', lineHeight:1, padding:'2px 6px' }}>✕</button>
+        </div>
+
+        <div style={{ overflow:'auto', padding:'8px 14px 14px' }}>
+          {grupos.length === 0 ? (
+            <div style={{ padding:'30px', textAlign:'center', color:'var(--text-muted)', fontSize:'13px' }}>Sin movimientos en el período.</div>
+          ) : (
+            <table style={{ width:'100%', borderCollapse:'collapse', fontSize:'13px' }}>
+              <thead>
+                <tr>
+                  <th style={{ ...th, textAlign:'left' }}>Mes</th>
+                  <th style={{ ...th, textAlign:'right' }}>Debe</th>
+                  <th style={{ ...th, textAlign:'right' }}>Haber</th>
+                  <th style={{ ...th, textAlign:'right' }}>{esUtil ? 'Resultado' : 'Movimiento'}</th>
+                  <th style={{ ...th, textAlign:'right' }}>Saldo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {grupos.map(g => {
+                  const open = mesAbierto === g.mes
+                  return (
+                    <Fragment key={g.mes}>
+                      <tr onClick={() => { setMesAbierto(open ? null : g.mes); setAsientoAbierto(null) }}
+                        style={{ cursor:'pointer', borderBottom:'1px solid var(--border)', background: open ? 'var(--accent-soft)' : 'transparent' }}>
+                        <td style={{ padding:'9px 10px', fontWeight:'600', color: open ? 'var(--accent-bright)' : 'var(--text-1)' }}>
+                          <span style={{ display:'inline-flex', alignItems:'center', gap:'8px' }}>{chevron(open)}{MESES_ES[g.mes-1]}
+                            <span style={{ fontSize:'11px', fontWeight:'400', color:'var(--text-muted)' }}>({g.movs.length})</span></span>
+                        </td>
+                        <td style={{ padding:'9px 10px', ...num }}>{g.deb ? Qp(g.deb) : '–'}</td>
+                        <td style={{ padding:'9px 10px', ...num }}>{g.cre ? Qp(g.cre) : '–'}</td>
+                        <td style={{ padding:'9px 10px', ...num, color: g.efecto<0 ? 'var(--red)' : 'var(--green)' }}>{g.efecto>0?'+':''}{Qp(g.efecto)}</td>
+                        <td style={{ padding:'9px 10px', ...num, fontWeight:'700', color: colorSaldo(g.saldo) }}>{Qp(g.saldo)}</td>
+                      </tr>
+                      {open && (
+                        <tr>
+                          <td colSpan={5} style={{ padding:'4px 0 12px 22px', background:'var(--inner-bg)' }}>
+                            {esUtil ? (
+                              <table style={{ width:'100%', borderCollapse:'collapse', fontSize:'12px' }}>
+                                <tbody>
+                                  {resumenPorCuenta(g).map(({ c, v }) => (
+                                    <tr key={c.id} style={{ borderBottom:'1px solid var(--border)' }}>
+                                      <td style={{ padding:'6px 10px', width:'60px', color:'var(--text-muted)', fontFamily:'var(--font-mono)' }}>{c.codigo}</td>
+                                      <td style={{ padding:'6px 10px' }}>{c.nombre} <span style={{ fontSize:'10px', color:'var(--text-muted)' }}>{c.tipo==='INGRESO'?'Ingreso':'Gasto'}</span></td>
+                                      <td style={{ padding:'6px 10px', ...num, color: v<0 ? 'var(--red)' : 'var(--green)' }}>{v>0?'+':''}{Qp(v)}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            ) : (
+                              <table style={{ width:'100%', borderCollapse:'collapse', fontSize:'12px' }}>
+                                <thead>
+                                  <tr>
+                                    {['Fecha','Doc','Descripción','Debe','Haber','Saldo'].map((h,i) => (
+                                      <th key={h} style={{ ...th, fontSize:'10px', padding:'6px 10px', textAlign: i>=3 ? 'right':'left' }}>{h}</th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {g.movs.map(m => {
+                                    const aOpen = asientoAbierto === m.key
+                                    const docRef = m.a.no_factura || (m.a.tipo==='VENTA' ? 'PV' : m.a.tipo==='COMPRA' ? 'PC' : 'PG')
+                                    return (
+                                      <Fragment key={m.key}>
+                                        <tr onClick={() => setAsientoAbierto(aOpen ? null : m.key)} title="Ver partida completa"
+                                          style={{ cursor:'pointer', borderBottom:'1px solid var(--border)', background: aOpen ? 'var(--card-bg)' : 'transparent' }}>
+                                          <td style={{ padding:'6px 10px', whiteSpace:'nowrap', fontFamily:'var(--font-mono)' }}>{m.a.fecha.split('-').reverse().join('/')}</td>
+                                          <td style={{ padding:'6px 10px', color:'var(--text-muted)', whiteSpace:'nowrap' }}>{docRef}</td>
+                                          <td style={{ padding:'6px 10px' }}>{m.a.descripcion || '–'}</td>
+                                          <td style={{ padding:'6px 10px', ...num }}>{m.deb ? Qp(m.deb) : ''}</td>
+                                          <td style={{ padding:'6px 10px', ...num }}>{m.cre ? Qp(m.cre) : ''}</td>
+                                          <td style={{ padding:'6px 10px', ...num, color: colorSaldo(m.saldo) }}>{Qp(m.saldo)}</td>
+                                        </tr>
+                                        {aOpen && (
+                                          <tr>
+                                            <td colSpan={6} style={{ padding:'6px 10px 10px 28px', background:'var(--card-bg)', borderBottom:'1px solid var(--border)' }}>
+                                              <div style={{ fontSize:'10px', fontWeight:'700', color:'var(--text-muted)', textTransform:'uppercase', letterSpacing:'0.05em', marginBottom:'4px' }}>Partida completa</div>
+                                              <table style={{ width:'100%', borderCollapse:'collapse', fontSize:'12px' }}>
+                                                <tbody>
+                                                  {(m.a.conta_lineas||[]).map((l, i) => {
+                                                    const c = cuentaMap[l.cuenta_id]
+                                                    const esEsta = l.cuenta_id === detalle.cuenta.id
+                                                    const d = parseFloat(l.debito)||0, h = parseFloat(l.credito)||0
+                                                    return (
+                                                      <tr key={i} style={{ color: esEsta ? 'var(--accent-bright)' : 'var(--text-1)', fontWeight: esEsta ? '600':'400' }}>
+                                                        <td style={{ padding:'3px 8px', width:'60px', fontFamily:'var(--font-mono)', color: esEsta ? undefined : 'var(--text-muted)' }}>{c?.codigo || '?'}</td>
+                                                        <td style={{ padding:'3px 8px', paddingLeft: h && !d ? '28px' : '8px' }}>{c?.nombre || 'Cuenta eliminada'}</td>
+                                                        <td style={{ padding:'3px 8px', ...num, width:'110px' }}>{d ? Qp(d) : ''}</td>
+                                                        <td style={{ padding:'3px 8px', ...num, width:'110px' }}>{h ? Qp(h) : ''}</td>
+                                                      </tr>
+                                                    )
+                                                  })}
+                                                </tbody>
+                                              </table>
+                                            </td>
+                                          </tr>
+                                        )}
+                                      </Fragment>
+                                    )
+                                  })}
+                                </tbody>
+                              </table>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  )
+                })}
+              </tbody>
+              <tfoot>
+                <tr style={{ borderTop:'2px solid var(--border)', background:'var(--inner-bg)' }}>
+                  <td style={{ padding:'10px', fontWeight:'700' }}>Total</td>
+                  <td style={{ padding:'10px', ...num, fontWeight:'700' }}>{Qp(totDeb)}</td>
+                  <td style={{ padding:'10px', ...num, fontWeight:'700' }}>{Qp(totCre)}</td>
+                  <td></td>
+                  <td style={{ padding:'10px', ...num, fontWeight:'700', fontSize:'14px', color: acum<0 ? 'var(--red)' : 'var(--accent-bright)' }}>{Qp(acum)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          )}
+          <div style={{ fontSize:'11px', color:'var(--text-muted)', marginTop:'10px', padding:'0 4px' }}>
+            Clic en un mes para ver {esUtil ? 'el resultado por cuenta' : 'sus movimientos; clic en un movimiento para ver la partida completa'}. El saldo final coincide con el Balance.
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function BalanceTab({ cuentas, asientos, empresaNombre = '' }) {
   const anos = [...new Set(asientos.map(a => new Date(a.fecha+'T00:00:00').getFullYear()))].sort((a,b)=>b-a)
   const hoy  = new Date().getFullYear()
@@ -2614,8 +2810,15 @@ function BalanceTab({ cuentas, asientos, empresaNombre = '' }) {
   const totPasCap = totPas + totCap + utilidad
   const cuadra = Math.abs(totAct - totPasCap) < 0.01
 
+  const [detalle, setDetalle] = useState(null)
+  const filaHover = {
+    onMouseEnter: e => { e.currentTarget.style.background = 'var(--accent-soft)' },
+    onMouseLeave: e => { e.currentTarget.style.background = 'transparent' },
+  }
+
   const Fila = ({ c }) => { const s=getSaldo(c); if (!s) return null; return (
-    <tr style={{ borderBottom:'1px solid var(--border)' }}>
+    <tr onClick={() => setDetalle({ cuenta:c })} title="Ver de dónde sale este saldo" {...filaHover}
+      style={{ borderBottom:'1px solid var(--border)', cursor:'pointer' }}>
       <td style={{ padding:'7px 12px', fontSize:'12px', color:'var(--text-muted)', fontFamily:'monospace' }}>{c.codigo}</td>
       <td style={{ padding:'7px 12px', fontSize:'13px' }}>{c.nombre}</td>
       <td style={{ padding:'7px 12px', fontSize:'13px', textAlign:'right', fontVariantNumeric:'tabular-nums' }}>{Q(s)}</td>
@@ -2725,7 +2928,8 @@ function BalanceTab({ cuentas, asientos, empresaNombre = '' }) {
       <Seccion titulo="Pasivos"  rows={cPasivos} tot={totPas} color="#dc2626" borderColor="#dc262640" />
       <Seccion titulo="Capital"  rows={cCapital} tot={totCap+utilidad} color="#7c3aed" borderColor="#7c3aed40"
         extra={
-          <tr style={{ borderBottom:'1px solid var(--border)' }}>
+          <tr onClick={() => setDetalle({ utilidad:true })} title="Ver cómo se forma el resultado" {...filaHover}
+            style={{ borderBottom:'1px solid var(--border)', cursor:'pointer' }}>
             <td style={{ padding:'7px 12px', fontSize:'12px', color:'var(--text-muted)', fontFamily:'monospace' }}>—</td>
             <td style={{ padding:'7px 12px', fontSize:'13px', fontStyle:'italic' }}>{utilidad>=0 ? 'Utilidad del ejercicio':'Pérdida del ejercicio'}</td>
             <td style={{ padding:'7px 12px', fontSize:'13px', textAlign:'right', color: utilidad>=0 ? '#16a34a':'#dc2626' }}>{Q(utilidad)}</td>
@@ -2764,6 +2968,10 @@ function BalanceTab({ cuentas, asientos, empresaNombre = '' }) {
           </div>
         </div>
       </div>
+      {detalle && (
+        <DetalleCuentaModal detalle={detalle} asientos={activosAno} cuentas={cuentas}
+          ano={ano} periodoLabel={periodoLabel} onClose={() => setDetalle(null)} />
+      )}
     </div>
   )
 }
