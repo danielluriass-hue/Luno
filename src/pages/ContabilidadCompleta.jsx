@@ -2294,8 +2294,20 @@ function ResultadosTab({ cuentas, asientos, empresaNombre = '' }) {
     .sort((a,b) => a[1].minCodigo.localeCompare(b[1].minCodigo))
     .map(([label, { cuentas }]) => ({ label, cuentas }))
 
+  const [detalle, setDetalle] = useState(null)
+  const filaHover = {
+    onMouseEnter: e => { e.currentTarget.style.background = 'var(--accent-soft)' },
+    onMouseLeave: e => { e.currentTarget.style.background = 'transparent' },
+  }
+  const subtituloDetalle = usandoRango
+    ? `Del ${fechaDesde.split('-').reverse().join('/')} al ${fechaHasta.split('-').reverse().join('/')}`
+    : trimestres.length ? `${trimLabelStr} ${ano}`
+    : mes !== null ? `${MESES_ES[mes-1]} ${ano}`
+    : `Enero – Diciembre ${ano}`
+
   const Fila = ({ c }) => { const saldo=getSaldo(c); if (!saldo) return null; return (
-    <tr style={{ borderBottom:'1px solid var(--border)' }}>
+    <tr onClick={() => setDetalle({ cuenta:c })} title="Ver de dónde sale este monto" {...filaHover}
+      style={{ borderBottom:'1px solid var(--border)', cursor:'pointer' }}>
       <td style={{ padding:'6px 12px', fontSize:'12px', color:'var(--text-muted)', fontFamily:'monospace' }}>{c.codigo}</td>
       <td style={{ padding:'6px 12px', fontSize:'13px' }}>{c.nombre}</td>
       <td style={{ padding:'6px 12px', fontSize:'13px', textAlign:'right', fontVariantNumeric:'tabular-nums' }}>{Q(saldo)}</td>
@@ -2561,12 +2573,18 @@ function ResultadosTab({ cuentas, asientos, empresaNombre = '' }) {
       )}
 
       {/* UTILIDAD NETA DEL PERÍODO */}
-      <div style={{ padding:'18px', borderRadius:'12px', background: utilNeta>=0 ? '#dcfce720':'#fee2e220', border:`1.5px solid ${utilNeta>=0 ? '#16a34a40':'#dc262640'}` }}>
+      <div onClick={() => setDetalle({ utilidad:true, titulo: utilNeta>=0 ? 'Utilidad neta del período' : 'Pérdida neta del período' })}
+        title="Ver cómo se forma el resultado"
+        style={{ padding:'18px', borderRadius:'12px', cursor:'pointer', background: utilNeta>=0 ? '#dcfce720':'#fee2e220', border:`1.5px solid ${utilNeta>=0 ? '#16a34a40':'#dc262640'}` }}>
         <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
           <span style={{ fontSize:'15px', fontWeight:'700' }}>{utilNeta>=0 ? 'UTILIDAD NETA DEL PERÍODO':'PÉRDIDA NETA DEL PERÍODO'}</span>
           <span style={{ fontSize:'20px', fontWeight:'700', color: utilNeta>=0 ? '#16a34a':'#dc2626' }}>{Q(Math.abs(utilNeta))}</span>
         </div>
       </div>
+      {detalle && (
+        <DetalleCuentaModal detalle={detalle} asientos={activos} cuentas={cuentas}
+          subtitulo={subtituloDetalle} onClose={() => setDetalle(null)} />
+      )}
     </div>
   )
 }
@@ -2575,7 +2593,7 @@ function ResultadosTab({ cuentas, asientos, empresaNombre = '' }) {
 
 // Detalle de una cuenta del Balance: movimientos del Libro Diario agrupados por mes.
 // detalle = { cuenta } para una cuenta, o { utilidad:true } para Utilidad/Pérdida del ejercicio.
-function DetalleCuentaModal({ detalle, asientos, cuentas, ano, periodoLabel, onClose }) {
+function DetalleCuentaModal({ detalle, asientos, cuentas, subtitulo, onClose }) {
   const [mesAbierto, setMesAbierto] = useState(null)
   const [asientoAbierto, setAsientoAbierto] = useState(null)
   useEffect(() => {
@@ -2597,7 +2615,7 @@ function DetalleCuentaModal({ detalle, asientos, cuentas, ano, periodoLabel, onC
     (a.conta_lineas||[]).forEach((l, i) => {
       if (!pertenece(l)) return
       const deb = parseFloat(l.debito)||0, cre = parseFloat(l.credito)||0
-      movs.push({ key:`${a.id}-${i}`, a, l, deb, cre, efecto: signo*(deb-cre), mes: new Date(a.fecha+'T00:00:00').getMonth()+1 })
+      movs.push({ key:`${a.id}-${i}`, a, l, deb, cre, efecto: signo*(deb-cre), ym: a.fecha.slice(0,7) })
     })
   })
 
@@ -2605,11 +2623,13 @@ function DetalleCuentaModal({ detalle, asientos, cuentas, ano, periodoLabel, onC
   const grupos = []
   movs.forEach(m => {
     let g = grupos[grupos.length-1]
-    if (!g || g.mes !== m.mes) { g = { mes:m.mes, deb:0, cre:0, efecto:0, movs:[] }; grupos.push(g) }
+    if (!g || g.ym !== m.ym) { g = { ym:m.ym, deb:0, cre:0, efecto:0, movs:[] }; grupos.push(g) }
     acum += m.efecto
     g.deb += m.deb; g.cre += m.cre; g.efecto += m.efecto; g.movs.push({ ...m, saldo:acum })
     g.saldo = acum
   })
+  const variosAnos = new Set(grupos.map(g => g.ym.slice(0,4))).size > 1
+  const mesLabel = (ym) => MESES_ES[parseInt(ym.slice(5,7))-1] + (variosAnos ? ` ${ym.slice(0,4)}` : '')
   const totDeb = grupos.reduce((s,g)=>s+g.deb,0)
   const totCre = grupos.reduce((s,g)=>s+g.cre,0)
 
@@ -2622,7 +2642,7 @@ function DetalleCuentaModal({ detalle, asientos, cuentas, ano, periodoLabel, onC
       .sort((a,b) => a.c.codigo.localeCompare(b.c.codigo))
   }
 
-  const titulo = esUtil ? 'Utilidad / Pérdida del ejercicio' : `${detalle.cuenta.codigo} · ${detalle.cuenta.nombre}`
+  const titulo = detalle.titulo ? detalle.titulo : esUtil ? 'Utilidad / Pérdida del ejercicio' : `${detalle.cuenta.codigo} · ${detalle.cuenta.nombre}`
   const num = { textAlign:'right', fontVariantNumeric:'tabular-nums', fontFamily:'var(--font-mono)', whiteSpace:'nowrap' }
   const th = { padding:'8px 10px', fontSize:'11px', fontWeight:'700', color:'var(--text-muted)', textTransform:'uppercase', letterSpacing:'0.05em', borderBottom:'1px solid var(--border)' }
   const colorSaldo = (v) => v < 0 ? 'var(--red)' : 'var(--text-1)'
@@ -2637,7 +2657,7 @@ function DetalleCuentaModal({ detalle, asientos, cuentas, ano, periodoLabel, onC
           <div>
             <div style={{ fontSize:'16px', fontWeight:'700', color:'var(--text-1)' }}>{titulo}</div>
             <div style={{ fontSize:'12px', color:'var(--text-muted)', marginTop:'3px' }}>
-              {periodoLabel.startsWith('Año') ? `Enero – Diciembre ${ano}` : `Enero – ${periodoLabel}`} · {movs.length} movimiento{movs.length===1?'':'s'} del Libro Diario
+              {subtitulo} · {movs.length} movimiento{movs.length===1?'':'s'} del Libro Diario
             </div>
           </div>
           <button onClick={onClose} title="Cerrar (Esc)" style={{ background:'none', border:'none', color:'var(--text-muted)', cursor:'pointer', fontSize:'20px', lineHeight:1, padding:'2px 6px' }}>✕</button>
@@ -2659,13 +2679,13 @@ function DetalleCuentaModal({ detalle, asientos, cuentas, ano, periodoLabel, onC
               </thead>
               <tbody>
                 {grupos.map(g => {
-                  const open = mesAbierto === g.mes
+                  const open = mesAbierto === g.ym
                   return (
-                    <Fragment key={g.mes}>
-                      <tr onClick={() => { setMesAbierto(open ? null : g.mes); setAsientoAbierto(null) }}
+                    <Fragment key={g.ym}>
+                      <tr onClick={() => { setMesAbierto(open ? null : g.ym); setAsientoAbierto(null) }}
                         style={{ cursor:'pointer', borderBottom:'1px solid var(--border)', background: open ? 'var(--accent-soft)' : 'transparent' }}>
                         <td style={{ padding:'9px 10px', fontWeight:'600', color: open ? 'var(--accent-bright)' : 'var(--text-1)' }}>
-                          <span style={{ display:'inline-flex', alignItems:'center', gap:'8px' }}>{chevron(open)}{MESES_ES[g.mes-1]}
+                          <span style={{ display:'inline-flex', alignItems:'center', gap:'8px' }}>{chevron(open)}{mesLabel(g.ym)}
                             <span style={{ fontSize:'11px', fontWeight:'400', color:'var(--text-muted)' }}>({g.movs.length})</span></span>
                         </td>
                         <td style={{ padding:'9px 10px', ...num }}>{g.deb ? Qp(g.deb) : '–'}</td>
@@ -2761,7 +2781,7 @@ function DetalleCuentaModal({ detalle, asientos, cuentas, ano, periodoLabel, onC
             </table>
           )}
           <div style={{ fontSize:'11px', color:'var(--text-muted)', marginTop:'10px', padding:'0 4px' }}>
-            Clic en un mes para ver {esUtil ? 'el resultado por cuenta' : 'sus movimientos; clic en un movimiento para ver la partida completa'}. El saldo final coincide con el Balance.
+            Clic en un mes para ver {esUtil ? 'el resultado por cuenta' : 'sus movimientos; clic en un movimiento para ver la partida completa'}. El total final coincide con el reporte.
           </div>
         </div>
       </div>
@@ -2970,7 +2990,8 @@ function BalanceTab({ cuentas, asientos, empresaNombre = '' }) {
       </div>
       {detalle && (
         <DetalleCuentaModal detalle={detalle} asientos={activosAno} cuentas={cuentas}
-          ano={ano} periodoLabel={periodoLabel} onClose={() => setDetalle(null)} />
+          subtitulo={mesCutoff !== null ? `Enero – ${MESES_ES[mesCutoff-1]} ${ano}` : `Enero – Diciembre ${ano}`}
+          onClose={() => setDetalle(null)} />
       )}
     </div>
   )
